@@ -213,7 +213,7 @@ object LocalAudioScanner {
             val current = database.localSongAlbumMaps().associateBy { it.songId to it.albumId }
             database.withTransaction {
                 albums.forEach { (albumId, rows) ->
-                    val byTitle = rows.sortedByTitle({ it.title })
+                    val byTitle = rows.sortedByTitle(useReadings = true, titleOf = { it.title })
                     val ordered = byTitle.filter { it.track > 0 }.sortedBy { it.track } + byTitle.filter { it.track <= 0 }
                     ordered.forEachIndexed { position, row ->
                         val existing = current[row.songId to albumId] ?: return@forEachIndexed
