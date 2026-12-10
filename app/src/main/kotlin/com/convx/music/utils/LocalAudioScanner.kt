@@ -17,6 +17,7 @@ import com.convx.music.db.entities.ArtistEntity
 import com.convx.music.db.entities.SongAlbumMap
 import com.convx.music.db.entities.SongArtistMap
 import com.convx.music.db.entities.SongEntity
+import com.convx.music.utils.TitleOrdering.sortedByTitle
 import com.convx.music.playback.DownloadExporter
 import java.time.Instant
 import java.time.LocalDateTime
@@ -64,6 +65,7 @@ object LocalAudioScanner {
                 MediaStore.Audio.Media.DATE_ADDED,
                 MediaStore.Audio.Media.DATE_MODIFIED,
                 MediaStore.Audio.Media.YEAR,
+                MediaStore.Audio.Media.TRACK,
                 LocalFolderIndex.pathColumn,
             )
 
@@ -98,6 +100,8 @@ object LocalAudioScanner {
             // Load IDs once to avoid a Room query for every MediaStore row.
             // Fetch full entities only when removing or backfilling a song.
             val existingIds = database.localSongIds().toHashSet()
+            // What each album holds and where MediaStore says every song sits in it, for ordering albums afterwards.
+            val albumRows = HashMap<String, MutableList<AlbumRow>>()
 
             collections.forEach { collection ->
                 context.contentResolver.query(
@@ -116,6 +120,7 @@ object LocalAudioScanner {
                     val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                     val dateModifiedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
                     val yearColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
+                    val trackColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
                     val pathColumnIndex = cursor.getColumnIndexOrThrow(LocalFolderIndex.pathColumn)
 
                     while (cursor.moveToNext()) {
@@ -152,6 +157,11 @@ object LocalAudioScanner {
                             continue
                         }
 
+                        if (!albumName.isNullOrBlank()) {
+                            albumRows.getOrPut("local_album_${albumName.hashCode()}") { ArrayList() }
+                                .add(AlbumRow(songId, title, cursor.getInt(trackColumn)))
+                        }
+
                         if (songId in existingIds) {
                             backfillExistingSongDates(database, songId, dateAdded, dateModified)
                             skippedExisting++
@@ -178,6 +188,8 @@ object LocalAudioScanner {
                 }
             }
 
+            reindexLocalAlbums(database, albumRows)
+
             Timber.tag("LocalAudioScanner")
                 .i("Scan complete: totalFound=$totalFound, newSongs=$newSongs, skippedExisting=$skippedExisting")
 
@@ -187,6 +199,30 @@ object LocalAudioScanner {
                 skippedExisting = skippedExisting,
             )
         }
+
+    private class AlbumRow(val songId: String, val title: String, val track: Int)
+
+    /**
+     * Local songs used to be filed at position 0 of their album, so an album opened in whatever order the
+     * database happened to return them. MediaStore's track number (disc * 1000 + track) gives the real order;
+     * songs without one follow, by title. Only positions that differ are written.
+     */
+    private suspend fun reindexLocalAlbums(database: MusicDatabase, albums: Map<String, List<AlbumRow>>) {
+        if (albums.isEmpty()) return
+        runCatching {
+            val current = database.localSongAlbumMaps().associateBy { it.songId to it.albumId }
+            database.withTransaction {
+                albums.forEach { (albumId, rows) ->
+                    val byTitle = rows.sortedByTitle({ it.title })
+                    val ordered = byTitle.filter { it.track > 0 }.sortedBy { it.track } + byTitle.filter { it.track <= 0 }
+                    ordered.forEachIndexed { position, row ->
+                        val existing = current[row.songId to albumId] ?: return@forEachIndexed
+                        if (existing.index != position) setSongAlbumIndex(row.songId, albumId, position)
+                    }
+                }
+            }
+        }.onFailure { Timber.tag("LocalAudioScanner").w(it, "Could not order local albums") }
+    }
 
     private suspend fun removeExcludedSong(
         database: MusicDatabase,

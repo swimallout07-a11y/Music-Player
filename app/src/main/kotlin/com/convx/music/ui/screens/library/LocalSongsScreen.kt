@@ -27,6 +27,10 @@ import com.composables.sfsymbols.SfSymbols
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.convx.music.db.entities.Song
+import com.convx.music.utils.TitleOrdering.sortedByTitle
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -97,18 +101,29 @@ fun LocalSongsScreen(
     val (sortType, onSortTypeChange) = rememberEnumPreference(LocalSongSortTypeKey, SongSortType.NAME)
     val (sortDescending, onSortDescendingChange) = rememberPreference(LocalSongSortDescendingKey, false)
 
-    // The view model hands over name-ascending rows; every other order is derived here.
-    val sortedSongs = remember(songs, sortType, sortDescending) {
+    // The database order is only a starting point (SQLite folds ASCII case only), so title and artist
+    // orders are built here: gojuon for kana, kanji by reading. The first pass is instant and files
+    // kanji titles last; the second pass reads them off the main thread and replaces it.
+    fun orderSongs(useReadings: Boolean): List<Song> {
         val ordered = when (sortType) {
-            SongSortType.NAME -> songs
-            SongSortType.ARTIST -> songs.sortedBy { song ->
-                song.artists.firstOrNull()?.name?.lowercase().orEmpty()
-            }
+            SongSortType.NAME -> songs.sortedByTitle(useReadings, titleOf = { it.title })
+            SongSortType.ARTIST -> songs.sortedByTitle(
+                useReadings,
+                titleOf = { it.artists.firstOrNull()?.name.orEmpty() },
+                thenOf = { it.title },
+            )
 
             SongSortType.CREATE_DATE -> songs.sortedBy { it.song.dateModified }
             SongSortType.PLAY_TIME -> songs.sortedBy { it.song.totalPlayTime }
         }
-        if (sortDescending) ordered.asReversed() else ordered
+        return if (sortDescending) ordered.asReversed() else ordered
+    }
+    val quickSongs = remember(songs, sortType, sortDescending) { orderSongs(useReadings = false) }
+    val sortedSongs by produceState(quickSongs, quickSongs) {
+        value = quickSongs
+        if (sortType == SongSortType.NAME || sortType == SongSortType.ARTIST) {
+            value = withContext(kotlinx.coroutines.Dispatchers.Default) { orderSongs(useReadings = true) }
+        }
     }
 
     // Entering the tab is the natural moment to pick up files added since last time.

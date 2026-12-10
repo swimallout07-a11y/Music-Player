@@ -41,6 +41,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import com.convx.music.utils.TitleOrdering.sortedByTitle
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -732,25 +735,49 @@ private fun AppleSongList(
     val playerConnection = LocalPlayerConnection.current
     val state = rememberLazyListState()
 
-    // By title, Apple groups under letter headers.
-    val sections = remember(songs, sortType) {
+    // By title the list is filed gojuon-style (kanji by reading). The quick pass is instant; the second
+    // reads kanji titles off the main thread. Rows, headers and "play from here" all use this one list.
+    val quickOrdered = remember(songs, sortType) {
+        if (sortType == SongSortType.NAME) songs.sortedByTitle(useReadings = false, titleOf = { it.song.title }) else songs
+    }
+    val ordered by produceState(quickOrdered, quickOrdered) {
+        value = quickOrdered
+        if (sortType == SongSortType.NAME) {
+            value = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                songs.sortedByTitle(useReadings = true, titleOf = { it.song.title })
+            }
+        }
+    }
+    // Headers go at each change of letter in the ordered list (runs, not groupBy), so a row's position
+    // in the list is always its position in the queue.
+    val sections = remember(ordered, sortType) {
         if (sortType != SongSortType.NAME) null
-        else songs.groupBy { sectionLetter(it.song.title) }.toList()
+        else {
+            val runs = ArrayList<Pair<String, MutableList<Song>>>()
+            ordered.forEach { song ->
+                val letter = sectionLetter(song.song.title)
+                if (runs.lastOrNull()?.first == letter) runs.last().second.add(song) else runs.add(letter to mutableListOf(song))
+            }
+            runs.toList()
+        }
     }
     // Rail map: letter -> index among the rail's items (headers + rows), which are the
     // last items of the list, as ListScrollRail expects.
-    val railIndex = remember(sections, songs) {
-        if (sections == null) com.convx.music.ui.component.buildAlphabetSectionIndex(songs) { it.song.title }
+    val railIndex = remember(sections, ordered) {
+        if (sections == null) com.convx.music.ui.component.buildAlphabetSectionIndex(ordered) { it.song.title }
         else {
+            val map = LinkedHashMap<String, Int>()
             var i = 0
-            sections.associate { (letter, list) -> letter to i.also { i += 1 + list.size } }
+            sections.forEach { (letter, list) -> map.putIfAbsent(letter, i); i += 1 + list.size }
+            map
         }
     }
-    val railCount = if (sections == null) songs.size else songs.size + sections.size
+    val railCount = if (sections == null) ordered.size else ordered.size + sections.size
 
-    fun play(start: Int, shuffle: Boolean = false) {
-        val items = songs.map(Song::toMediaItem)
+    fun play(songId: String, shuffle: Boolean = false) {
+        val items = ordered.map(Song::toMediaItem)
         if (items.isEmpty()) return
+        val start = ordered.indexOfFirst { it.id == songId }.coerceAtLeast(0)
         playerConnection?.playQueue(
             if (shuffle) ListQueue(title = title, items = items.shuffled()) else ListQueue(title = title, items = items, startIndex = start),
         )
@@ -789,32 +816,26 @@ private fun AppleSongList(
         // Keep play and shuffle actions together above the song list.
         item(key = "buttons", contentType = "buttons") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                PlayButton(sf("SFPlayFill"), stringResource(R.string.play), Modifier.weight(1f)) { play(0) }
-                PlayButton(sf("SFShuffle"), stringResource(R.string.shuffle), Modifier.weight(1f)) { play(0, shuffle = true) }
+                PlayButton(sf("SFPlayFill"), stringResource(R.string.play), Modifier.weight(1f)) { ordered.firstOrNull()?.let { play(it.id) } }
+                PlayButton(sf("SFShuffle"), stringResource(R.string.shuffle), Modifier.weight(1f)) { ordered.firstOrNull()?.let { play(it.id, shuffle = true) } }
             }
         }
         if (sections != null) {
-            var offset = 0
             sections.forEach { (letter, list) ->
-                val base = offset
-                item(key = "h_$letter", contentType = "header") { LetterHeader(letter) }
-                itemsIndexed(list, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, song ->
-                    SongRow(song, navController) { play(base + i) }
+                item(key = "h_${letter}_${list.first().id}", contentType = "header") { LetterHeader(letter) }
+                items(list, key = { s -> s.id }, contentType = { "song" }) { song ->
+                    SongRow(song, navController) { play(song.id) }
                 }
-                offset += list.size
             }
         } else {
-            itemsIndexed(songs, key = { _, s -> s.id }, contentType = { _, _ -> "song" }) { i, song ->
-                SongRow(song, navController) { play(i) }
+            items(ordered, key = { s -> s.id }, contentType = { "song" }) { song ->
+                SongRow(song, navController) { play(song.id) }
             }
         }
     }
 }
 
-private fun sectionLetter(title: String): String {
-    val c = title.trim().firstOrNull()?.uppercaseChar() ?: return "#"
-    return if (c in 'A'..'Z') c.toString() else "#"
-}
+private fun sectionLetter(title: String): String = com.convx.music.ui.component.alphabetSectionKey(title)
 
 @Composable
 private fun PlayButton(icon: SfSymbol, label: String, modifier: Modifier, onClick: () -> Unit) {

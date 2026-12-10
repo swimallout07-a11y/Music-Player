@@ -1207,7 +1207,18 @@ interface DatabaseDao {
 
     @Transaction
     @Query("SELECT * FROM album WHERE id = :albumId")
-    fun albumWithSongs(albumId: String): Flow<AlbumWithSongs?>
+    fun albumWithSongsUnordered(albumId: String): Flow<AlbumWithSongs?>
+
+    @Query("SELECT * FROM song_album_map WHERE albumId = :albumId")
+    fun albumSongMaps(albumId: String): Flow<List<SongAlbumMap>>
+
+    /** The album with its songs in stored track order (Room's relation join does not keep the view's order). */
+    fun albumWithSongs(albumId: String): Flow<AlbumWithSongs?> =
+        kotlinx.coroutines.flow.combine(albumWithSongsUnordered(albumId), albumSongMaps(albumId)) { album, maps ->
+            if (album == null || album.songs.size < 2) return@combine album
+            val position = maps.associate { it.songId to it.index }
+            album.copy(songs = album.songs.sortedBy { position[it.id] ?: Int.MAX_VALUE })
+        }
 
     @Transaction
     @Query("SELECT * FROM album_artist_map WHERE albumId = :albumId")
@@ -1363,6 +1374,12 @@ interface DatabaseDao {
     fun localSongsByCreateDateAsc(): Flow<List<Song>>
 
     /** Ids only — the scanner preloads these once per scan instead of one getSongById per MediaStore row. */
+    @Query("SELECT * FROM song_album_map WHERE albumId LIKE 'local_album_%'")
+    suspend fun localSongAlbumMaps(): List<SongAlbumMap>
+
+    @Query("UPDATE song_album_map SET `index` = :index WHERE songId = :songId AND albumId = :albumId")
+    suspend fun setSongAlbumIndex(songId: String, albumId: String, index: Int)
+
     @Query("SELECT id FROM song WHERE isLocal = 1")
     suspend fun localSongIds(): List<String>
 

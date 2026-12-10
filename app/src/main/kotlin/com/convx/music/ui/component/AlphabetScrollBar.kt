@@ -59,7 +59,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** Digits bucket first, then A-Z, then everything non-Latin under a single tail bucket. */
-val AlphabetSections: List<String> = listOf("0") + ('A'..'Z').map(Char::toString) + listOf("#")
+val AlphabetSections: List<String> =
+    listOf("0") + ('A'..'Z').map(Char::toString) +
+        listOf("あ", "か", "さ", "た", "な", "は", "ま", "や", "ら", "わ") + listOf("#")
 
 /**
  * Below this the rail is clutter: a list you can reach the end of in two flings does not
@@ -502,16 +504,8 @@ fun findAlphabetTargetIndex(
     return sections.asReversed().firstNotNullOfOrNull(sectionIndexMap::get) ?: 0
 }
 
-/** Bucket a display title into one of [AlphabetSections]. */
-fun alphabetSectionKey(title: String): String {
-    val first = title.trimStart().firstOrNull() ?: return "#"
-    return when {
-        first.isDigit() -> "0"
-        first in 'A'..'Z' -> first.toString()
-        first in 'a'..'z' -> first.uppercaseChar().toString()
-        else -> "#"
-    }
-}
+/** Bucket a display title into one of [AlphabetSections] (gojuon rows for kana, kanji via their reading). */
+fun alphabetSectionKey(title: String): String = com.convx.music.utils.TitleOrdering.railSection(title)
 
 /** Build the section -> first-index map a rail needs from an already-sorted list. */
 fun <T> buildAlphabetSectionIndex(items: List<T>, titleOf: (T) -> String): Map<String, Int> {

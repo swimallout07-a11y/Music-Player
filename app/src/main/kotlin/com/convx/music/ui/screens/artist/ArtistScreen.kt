@@ -300,7 +300,13 @@ fun ArtistScreen(
     }
 
     // Seed the hero with the fastest available artwork while page data loads.
-    val artistThumbnail = artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
+    // A photo already saved on a device artist (what the list shows) wins over anything looked up by
+    // name: the online lookups can match a different artist and replace it with a generic image.
+    val savedArtistPhoto = libraryArtist?.artist
+        ?.takeIf { it.isLocal }
+        ?.thumbnailUrl
+        ?.takeIf { it.isNotBlank() }
+    val artistThumbnail = savedArtistPhoto ?: artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
     val instantArtistThumb = com.convx.music.ui.component.detailSeed(
         viewModel.thumbArg,
         com.convx.music.ui.utils.pendingSharedArtworkThumbFor(viewModel.artistId),
@@ -500,7 +506,7 @@ fun ArtistScreen(
                 }
             } else {
                 item(key = "header") {
-                    val thumbnail = artistPage?.artist?.thumbnail ?: libraryArtist?.artist?.thumbnailUrl
+                    val thumbnail = artistThumbnail
                     val artistName = artistPage?.artist?.title ?: libraryArtist?.artist?.name
                     val displayArtistName = artistName?.titlecaseWords() ?: "Unknown"
                     LaunchedEffect(displayArtistName) {
@@ -598,7 +604,7 @@ fun ArtistScreen(
                         val topCover = with(density) { (-headerOffset).toDp() }
                         Box(modifier = Modifier.fillMaxWidth().height(fullBleedHeroHeight)) {
                             com.convx.music.ui.component.ArtistWideHero(
-                                artworkUrl = appleArtist?.hero?.sized(1600) ?: thumbnail ?: instantArtistThumb,
+                                artworkUrl = savedArtistPhoto ?: appleArtist?.hero?.sized(1600) ?: thumbnail ?: instantArtistThumb,
                                 pageColor = tint,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -661,10 +667,10 @@ fun ArtistScreen(
                         // Square hero: YouTube's art immediately, Apple's own artist image
                         // crossfades over it the moment it resolves -- never blocks on the
                         // lookup when a fallback is already known.
-                        val fallbackArtworkUrl = thumbnail ?: instantArtistThumb
+                        val fallbackArtworkUrl = savedArtistPhoto ?: thumbnail ?: instantArtistThumb
                         ArtistHeroImage(
                             artworkUrl = fallbackArtworkUrl,
-                            appleArtworkUrl = appleArtist?.hero?.sized(1200),
+                            appleArtworkUrl = if (savedArtistPhoto != null) null else appleArtist?.hero?.sized(1200),
                             pageColor = tint,
                             heroScale = { heroZoom.scale },
                             loading = appleLoading && fallbackArtworkUrl.isNullOrBlank(),
