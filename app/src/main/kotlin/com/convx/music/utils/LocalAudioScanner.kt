@@ -102,6 +102,9 @@ object LocalAudioScanner {
             val existingIds = database.localSongIds().toHashSet()
             // What each album holds and where MediaStore says every song sits in it, for ordering albums afterwards.
             val albumRows = HashMap<String, MutableList<AlbumRow>>()
+            // Tags edited in another app change MediaStore but never reached the library, so compare.
+            val snapshots = database.localSongSnapshots().associateBy { it.id }
+            var refreshed = false
 
             collections.forEach { collection ->
                 context.contentResolver.query(
@@ -164,6 +167,21 @@ object LocalAudioScanner {
 
                         if (songId in existingIds) {
                             backfillExistingSongDates(database, songId, dateAdded, dateModified)
+                            val known = snapshots[songId]
+                            val newAlbum = albumName?.takeIf { it.isNotBlank() }
+                            val seconds = (durationMs / 1000).toInt()
+                            if (known != null && (
+                                    known.title != title ||
+                                        known.artistName != artistName ||
+                                        known.albumName?.takeIf { it.isNotBlank() } != newAlbum ||
+                                        known.duration != seconds ||
+                                        known.year != year.takeIf { it > 0 }
+                                    )
+                            ) {
+                                if (refreshSongInfo(database, songId, title, artistName, albumName, albumArtUri, seconds, year, dateModified)) {
+                                    refreshed = true
+                                }
+                            }
                             skippedExisting++
                             continue
                         }
@@ -188,6 +206,12 @@ object LocalAudioScanner {
                 }
             }
 
+            if (refreshed) {
+                runCatching {
+                    database.deleteEmptyLocalAlbums()
+                    database.deleteUnusedLocalArtists()
+                }
+            }
             reindexLocalAlbums(database, albumRows)
 
             Timber.tag("LocalAudioScanner")
@@ -247,6 +271,59 @@ object LocalAudioScanner {
                 dateAdded = localDateTimeFromEpochSeconds(dateAdded),
                 dateModified = localDateTimeFromEpochSeconds(dateModified),
             )
+        }
+    }
+
+    /** Applies edited tags to a song already in the library, keeping its play counts, likes and so on. */
+    private suspend fun refreshSongInfo(
+        database: MusicDatabase,
+        songId: String,
+        title: String,
+        artistName: String,
+        albumName: String?,
+        albumArtUri: String?,
+        durationSeconds: Int,
+        year: Int,
+        dateModified: Long,
+    ): Boolean {
+        val artistId = "local_artist_${artistName.hashCode()}"
+        val hasAlbum = !albumName.isNullOrBlank()
+        val albumId = "local_album_${albumName.hashCode()}"
+        return try {
+            database.withTransaction {
+                updateLocalSongInfo(
+                    songId = songId,
+                    title = title,
+                    duration = durationSeconds,
+                    albumId = albumId.takeIf { hasAlbum },
+                    albumName = albumName,
+                    year = year.takeIf { it > 0 },
+                    dateModified = localDateTimeFromEpochSeconds(dateModified),
+                )
+                deleteSongArtistMaps(songId)
+                deleteSongAlbumMaps(songId)
+                insert(ArtistEntity(id = artistId, name = artistName, isLocal = true))
+                insert(SongArtistMap(songId = songId, artistId = artistId, position = 0))
+                if (hasAlbum) {
+                    insert(
+                        AlbumEntity(
+                            id = albumId,
+                            title = albumName!!,
+                            thumbnailUrl = albumArtUri,
+                            songCount = 1,
+                            duration = durationSeconds,
+                            year = year.takeIf { it > 0 },
+                            isLocal = true,
+                            inLibrary = LocalDateTime.now(),
+                        ),
+                    )
+                    insert(SongAlbumMap(songId = songId, albumId = albumId, index = 0))
+                }
+            }
+            true
+        } catch (e: Exception) {
+            Timber.tag("LocalAudioScanner").w(e, "Failed to refresh $title")
+            false
         }
     }
 

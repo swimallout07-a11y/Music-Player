@@ -1383,6 +1383,43 @@ interface DatabaseDao {
     @Query("SELECT id FROM song WHERE isLocal = 1")
     suspend fun localSongIds(): List<String>
 
+    /** What the library currently holds for each device song, to notice tags edited outside the app. */
+    @Query("""
+        SELECT s.id AS id, s.title AS title, s.duration AS duration, s.albumName AS albumName, s.year AS year,
+               (SELECT a.name FROM song_artist_map m JOIN artist a ON a.id = m.artistId
+                WHERE m.songId = s.id ORDER BY m.position LIMIT 1) AS artistName
+        FROM song s WHERE s.isLocal = 1
+    """)
+    suspend fun localSongSnapshots(): List<LocalSongSnapshot>
+
+    @Query("""
+        UPDATE song
+        SET title = :title, duration = :duration, albumId = :albumId, albumName = :albumName,
+            year = :year, dateModified = :dateModified
+        WHERE id = :songId AND isLocal = 1
+    """)
+    suspend fun updateLocalSongInfo(
+        songId: String,
+        title: String,
+        duration: Int,
+        albumId: String?,
+        albumName: String?,
+        year: Int?,
+        dateModified: java.time.LocalDateTime,
+    )
+
+    @Query("DELETE FROM song_artist_map WHERE songId = :songId")
+    suspend fun deleteSongArtistMaps(songId: String)
+
+    @Query("DELETE FROM song_album_map WHERE songId = :songId")
+    suspend fun deleteSongAlbumMaps(songId: String)
+
+    @Query("DELETE FROM album WHERE isLocal = 1 AND id NOT IN (SELECT albumId FROM song_album_map)")
+    suspend fun deleteEmptyLocalAlbums()
+
+    @Query("DELETE FROM artist WHERE isLocal = 1 AND id NOT IN (SELECT artistId FROM song_artist_map)")
+    suspend fun deleteUnusedLocalArtists()
+
     @Query("""
         UPDATE song
         SET inLibrary = :dateAdded,
@@ -2016,3 +2053,12 @@ interface DatabaseDao {
 }
 
 data class LocalSongDuration(val id: String, val duration: Int, val title: String)
+
+data class LocalSongSnapshot(
+    val id: String,
+    val title: String,
+    val duration: Int,
+    val albumName: String?,
+    val year: Int?,
+    val artistName: String?,
+)
