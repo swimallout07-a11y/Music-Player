@@ -107,6 +107,7 @@ class AppleLibraryViewModel(
         scanJob = viewModelScope.launch(Dispatchers.IO) {
             try {
                 com.convx.music.utils.LocalAudioScanner.scanAndInsert(context, database)
+                com.convx.music.utils.ArtistPhotoFetcher.fillMissing(context, database)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
