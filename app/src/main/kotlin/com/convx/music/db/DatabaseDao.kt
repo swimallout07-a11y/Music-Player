@@ -1383,8 +1383,14 @@ interface DatabaseDao {
     @Query("SELECT id FROM song WHERE isLocal = 1")
     suspend fun localSongIds(): List<String>
 
-    @Query("SELECT * FROM artist WHERE isLocal = 1 AND (thumbnailUrl IS NULL OR thumbnailUrl = '')")
-    suspend fun localArtistsWithoutPhoto(): List<com.convx.music.db.entities.ArtistEntity>
+    @Query("SELECT * FROM artist WHERE isLocal = 1")
+    suspend fun localArtists(): List<com.convx.music.db.entities.ArtistEntity>
+
+    @Query("""
+        SELECT DISTINCT s.albumName FROM song s JOIN song_artist_map m ON m.songId = s.id
+        WHERE m.artistId = :artistId AND s.albumName IS NOT NULL AND s.albumName != ''
+    """)
+    suspend fun albumNamesOfArtist(artistId: String): List<String>
 
     /** What the library currently holds for each device song, to notice tags edited outside the app. */
     @Query("""
