@@ -1547,4 +1547,5 @@
     <string name="ai_key_save_anyway">Save anyway</string>
     <string name="artist_pick_image">Choose a photo from this device</string>
     <string name="artist_image_pick_failed">Could not use that image</string>
+    <string name="artist_search_photo">Find artist photo</string>
 </resources>

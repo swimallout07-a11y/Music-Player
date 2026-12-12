@@ -129,6 +129,7 @@ object ArtistPhotoFetcher {
     private data class DeezerHit(
         val name: String = "",
         @SerialName("picture_xl") val pictureXl: String? = null,
+        @SerialName("picture_medium") val pictureMedium: String? = null,
         @SerialName("nb_fan") val fans: Int = 0,
     )
 
@@ -191,6 +192,43 @@ object ArtistPhotoFetcher {
     }
 
     // ---------- driver ----------
+
+    /**
+     * Candidates for the "find artist photo" picker: Apple Music's artist photos for matching names first,
+     * then Deezer's artists. Shown as pictures so the right person can be picked by eye.
+     */
+    suspend fun searchPhotos(query: String): List<SongBundle.CoverResult> {
+        val text = query.trim()
+        if (text.isEmpty()) return emptyList()
+        val found = LinkedHashMap<String, SongBundle.CoverResult>()
+        runCatching {
+            val wanted = normalize(text)
+            itunes("search", "term" to text, "entity" to "musicArtist", "limit" to "6").results
+                .filter { it.artistLinkUrl != null && normalize(it.artistName).let { n -> n == wanted || n.contains(wanted) || wanted.contains(n) } }
+                .take(4)
+                .forEach { hit ->
+                    val html = client.get(hit.artistLinkUrl!!) { header("User-Agent", BROWSER_UA) }.bodyAsText()
+                    val image = Regex("""<meta[^>]+property="og:image"[^>]+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+                    if (image != null && image.contains("mzstatic.com")) {
+                        val full = image.replace(Regex("""/\d+x\d+[a-z]*\.(?:png|jpg|jpeg|webp)$"""), "/1200x1200bb.jpg")
+                        val thumb = image.replace(Regex("""/\d+x\d+[a-z]*\.(?:png|jpg|jpeg|webp)$"""), "/300x300bb.jpg")
+                        found[full] = SongBundle.CoverResult(hit.artistName, "Apple Music", thumb, full)
+                    }
+                }
+        }
+        runCatching {
+            client.get("https://api.deezer.com/search/artist") {
+                parameter("q", text)
+                parameter("limit", 12)
+            }.body<DeezerResponse>().data.forEach { hit ->
+                val full = hit.pictureXl
+                if (!full.isNullOrBlank() && !full.contains("/artist//")) {
+                    found.putIfAbsent(full, SongBundle.CoverResult(hit.name, "Deezer", hit.pictureMedium ?: full, full))
+                }
+            }
+        }
+        return found.values.toList()
+    }
 
     /** Manual lookup from the artist menu: same sources, replaces the current photo, reports whether one was found. */
     suspend fun fetchNow(context: Context, database: MusicDatabase, artistId: String, name: String): Boolean = try {

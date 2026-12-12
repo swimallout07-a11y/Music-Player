@@ -706,4 +706,5 @@
     <string name="artist_image_not_found">写真が見つかりませんでした。「カバーを検索」か、端末の画像を選んでください</string>
     <string name="artist_pick_image">端末の画像を選ぶ</string>
     <string name="artist_image_pick_failed">この画像は使えませんでした</string>
+    <string name="artist_search_photo">アー写を検索</string>
 </resources>

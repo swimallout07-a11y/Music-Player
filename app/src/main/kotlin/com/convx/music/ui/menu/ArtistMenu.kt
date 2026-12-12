@@ -93,6 +93,7 @@ fun ArtistMenu(
             initialQuery = artist.artist.name,
             onDismiss = { showCoverSearch = false },
             apply = { url -> SongBundle.applyArtistCover(context, database, artist.id, url) },
+            search = { com.convx.music.utils.ArtistPhotoFetcher.searchPhotos(it) },
         )
     }
 
@@ -210,7 +211,7 @@ fun ArtistMenu(
                                 icon = {
                                     SymbolIcon(symbol = sf("photo"), contentDescription = null, size = 28.dp, tint = AppTheme.colorScheme.onSurfaceVariant)
                                 },
-                                text = stringResource(R.string.search_cover),
+                                text = stringResource(R.string.artist_search_photo),
                                 onClick = { showCoverSearch = true }
                             )
                         )

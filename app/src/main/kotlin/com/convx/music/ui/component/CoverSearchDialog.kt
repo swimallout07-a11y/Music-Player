@@ -49,6 +49,7 @@ fun CoverSearchDialog(
     initialQuery: String,
     onDismiss: () -> Unit,
     apply: suspend (fullUrl: String) -> Boolean,
+    search: suspend (String) -> List<SongBundle.CoverResult> = { SongBundle.searchCovers(it) },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -60,7 +61,7 @@ fun CoverSearchDialog(
     LaunchedEffect(query) {
         loading = true
         delay(400)
-        results = SongBundle.searchCovers(query)
+        results = search(query)
         loading = false
     }
 
