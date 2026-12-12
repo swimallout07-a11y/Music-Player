@@ -350,8 +350,11 @@ fun AlbumScreen(
         albumWithSongs?.album?.title,
         albumWithSongs?.artists?.firstOrNull()?.name,
     )
-    val appleAlbumLoading = appleAlbumState.loading
-    val appleAlbum = appleAlbumState.art
+    // Albums from files on this device (or with a cover the user picked) keep their own art:
+    // an Apple Music match must not replace the jacket embedded in the files.
+    val keepOwnArt = albumWithSongs?.album?.let { it.isLocal || it.thumbnailUrl?.startsWith("http") == false } == true
+    val appleAlbumLoading = appleAlbumState.loading && !keepOwnArt
+    val appleAlbum = if (keepOwnArt) null else appleAlbumState.art
     val albumArtistState = com.convx.music.utils.rememberAppleArtist(
         albumWithSongs?.artists?.firstOrNull()?.name.orEmpty(),
     )
