@@ -7,6 +7,7 @@ package com.convx.music.ui.ios.foundation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
@@ -38,7 +39,16 @@ fun Modifier.iosRowPress(
 
     this
         .then(
-            if (onClick != null) {
+            if (onLongClick != null) {
+                @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+                Modifier.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    enabled = enabled,
+                    onClick = onClick ?: {},
+                    onLongClick = onLongClick,
+                )
+            } else if (onClick != null) {
                 Modifier.clickable(
                     interactionSource = interactionSource,
                     indication = null,

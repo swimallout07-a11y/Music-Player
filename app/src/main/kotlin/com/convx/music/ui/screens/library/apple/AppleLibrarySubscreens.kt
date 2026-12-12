@@ -336,6 +336,7 @@ private fun ArtRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     artworkId: String? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val colors = IosTheme.colors
     Row(
@@ -343,7 +344,7 @@ private fun ArtRow(
         modifier = Modifier
             .fillMaxWidth()
             .height(rowHeight)
-            .then(if (onClick != null) Modifier.iosRowPress(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.iosRowPress(onClick = onClick, onLongClick = onLongClick) else Modifier)
             .padding(start = 16.dp),
     ) {
         val shape = if (circle) CircleShape else com.convx.music.ui.component.shapes.ContinuousRoundedRectangle(radius)
@@ -499,13 +500,16 @@ private fun LazyListScope.playlistGridItems(list: List<PlaylistSummary>, tile: @
 
 @Composable
 fun AppleArtistsPage(navController: NavController, onBack: () -> Unit, viewModel: AppleLibraryViewModel = koinViewModel()) {
-    val artists by viewModel.localArtists.collectAsStateWithLifecycle()
+    val dbArtists by viewModel.localArtists.collectAsStateWithLifecycle()
+    val menuState = com.convx.music.ui.component.LocalMenuState.current
+    val menuScope = rememberCoroutineScope()
     val localOnly by viewModel.localOnly.collectAsStateWithLifecycle()
     val permission = com.convx.music.ui.component.rememberLocalAudioPermission { }
     val needsAccess = localOnly && !permission.granted
     androidx.compose.runtime.LaunchedEffect(permission.granted) { if (permission.granted) viewModel.scanDevice() }
     var sortType by rememberEnumPreference(ArtistSortTypeKey, ArtistSortType.NAME)
     var descending by rememberPreference(ArtistSortDescendingKey, false)
+    val artists = com.convx.music.utils.rememberTitleSorted(dbArtists, sortType == ArtistSortType.NAME, descending) { it.artist.name }
 
     AppleSubpage(
         title = stringResource(R.string.filter_artists),
@@ -538,6 +542,15 @@ fun AppleArtistsPage(navController: NavController, onBack: () -> Unit, viewModel
                 subtitle = null,
                 circle = true,
                 onClick = { navController.navigate(artistRoute(artist.id, artist.artist.thumbnailUrl)) },
+                onLongClick = {
+                    menuState.show {
+                        com.convx.music.ui.menu.ArtistMenu(
+                            originalArtist = artist,
+                            coroutineScope = menuScope,
+                            onDismiss = menuState::dismiss,
+                        )
+                    }
+                },
             )
         }
     }
@@ -547,13 +560,14 @@ fun AppleArtistsPage(navController: NavController, onBack: () -> Unit, viewModel
 
 @Composable
 fun AppleAlbumsPage(navController: NavController, onBack: () -> Unit, viewModel: AppleLibraryViewModel = koinViewModel()) {
-    val albums by viewModel.localAlbums.collectAsStateWithLifecycle()
+    val dbAlbums by viewModel.localAlbums.collectAsStateWithLifecycle()
     val localOnly by viewModel.localOnly.collectAsStateWithLifecycle()
     val permission = com.convx.music.ui.component.rememberLocalAudioPermission { }
     val needsAccess = localOnly && !permission.granted
     androidx.compose.runtime.LaunchedEffect(permission.granted) { if (permission.granted) viewModel.scanDevice() }
     var sortType by rememberEnumPreference(AlbumSortTypeKey, AlbumSortType.NAME)
     var descending by rememberPreference(AlbumSortDescendingKey, false)
+    val albums = com.convx.music.utils.rememberTitleSorted(dbAlbums, sortType == AlbumSortType.NAME, descending) { it.album.title }
 
     AppleSubpage(
         title = stringResource(R.string.filter_albums),

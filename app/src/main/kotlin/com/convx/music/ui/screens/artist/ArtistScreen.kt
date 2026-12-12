@@ -1275,9 +1275,21 @@ fun ArtistScreen(
                         entrance = artistChrome,
                         index = 0,
                         modifier = Modifier.clickable {
-                            viewModel.artistPage?.artist?.let { artist ->
+                            val onlineArtist = viewModel.artistPage?.artist
+                            if (onlineArtist != null) {
                                 menuState.show {
-                                    YouTubeArtistMenu(artist = artist, onDismiss = menuState::dismiss)
+                                    YouTubeArtistMenu(artist = onlineArtist, onDismiss = menuState::dismiss)
+                                }
+                            } else {
+                                // Artists that exist only as device files have no online page: use the library menu.
+                                libraryArtist?.let { saved ->
+                                    menuState.show {
+                                        com.convx.music.ui.menu.ArtistMenu(
+                                            originalArtist = saved,
+                                            coroutineScope = coroutineScope,
+                                            onDismiss = menuState::dismiss,
+                                        )
+                                    }
                                 }
                             }
                         },

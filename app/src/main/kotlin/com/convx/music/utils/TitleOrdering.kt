@@ -6,6 +6,13 @@
 package com.convx.music.utils
 
 import com.atilika.kuromoji.ipadic.Tokenizer
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import com.convx.music.utils.TitleOrdering.sortedByTitle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
@@ -186,4 +193,30 @@ object TitleOrdering {
             )
             .map { it.item }
     }
+}
+
+/**
+ * [items] in gojuon-style title order when [enabled] (otherwise as given). The first pass is instant;
+ * a second pass reads kanji titles on a background thread and replaces it.
+ */
+@Composable
+fun <T> rememberTitleSorted(
+    items: List<T>,
+    enabled: Boolean,
+    descending: Boolean = false,
+    titleOf: (T) -> String,
+): List<T> {
+    val quick = remember(items, enabled, descending) {
+        if (!enabled) items
+        else items.sortedByTitle(useReadings = false, titleOf = titleOf).let { if (descending) it.asReversed() else it }
+    }
+    val sorted by produceState(quick, quick) {
+        value = quick
+        if (enabled) {
+            value = withContext(Dispatchers.Default) {
+                items.sortedByTitle(useReadings = true, titleOf = titleOf).let { if (descending) it.asReversed() else it }
+            }
+        }
+    }
+    return sorted
 }
