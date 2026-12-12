@@ -6,7 +6,6 @@
 package com.convx.music.utils
 
 import com.atilika.kuromoji.ipadic.Tokenizer
-import java.text.CollationKey
 import java.text.Collator
 import java.text.Normalizer
 import java.util.Locale
@@ -113,6 +112,33 @@ object TitleOrdering {
         }
     }
 
+    private val vowelRows = mapOf(
+        'あ' to "あかさたなはまやらわがざだばぱぁゃゎ",
+        'い' to "いきしちにひみりゐぎじぢびぴぃ",
+        'う' to "うくすつぬふむゆるぐずづぶぷぅゅゔっ",
+        'え' to "えけせてねへめれゑげぜでべぺぇ",
+        'お' to "おこそとのほもよろをごぞどぼぽぉょ",
+    )
+    private val vowelOf: Map<Char, Char> =
+        buildMap { vowelRows.forEach { (v, chars) -> chars.forEach { put(it, v) } } }
+
+    /**
+     * Sort key for kana titles that does not depend on the device's collator: dakuten and handakuten are
+     * dropped (they only break ties), a long-vowel mark repeats the vowel before it (コーヒー = こうひい),
+     * and hiragana code points already run in gojuon order.
+     */
+    private fun kanaKey(filed: String): Pair<String, String> {
+        val primary = StringBuilder(filed.length)
+        for (ch in Normalizer.normalize(filed, Normalizer.Form.NFD)) {
+            when {
+                ch == '\u3099' || ch == '\u309A' -> Unit
+                ch == 'ー' -> primary.append(primary.lastOrNull()?.let { vowelOf[it] } ?: ch)
+                else -> primary.append(ch.lowercaseChar())
+            }
+        }
+        return primary.toString() to filed
+    }
+
     /**
      * Orders [this] by the title [titleOf] gives, then by [thenOf] when two titles file the same.
      * With [useReadings] kanji titles are first read (slow once: run on a background dispatcher).
@@ -127,26 +153,35 @@ object TitleOrdering {
             prepareReadings(map(titleOf))
             if (thenOf != null) prepareReadings(map(thenOf))
         }
-        val collator = Collator.getInstance(Locale.JAPAN).apply { strength = Collator.TERTIARY }
-        class Keyed(val item: T, val bucket: Int, val key: CollationKey, val then: CollationKey?)
+        val collator = Collator.getInstance(Locale.ROOT).apply { strength = Collator.TERTIARY }
+
+        class Keyed(val item: T, val bucket: Int, val primary: String, val secondary: String, val then: String?)
+
+        fun keyOf(title: String): Triple<Int, String, String> {
+            val filed = sectionTitle(title)
+            val bucket = bucketOf(filed)
+            return if (bucket == KANA) {
+                val (p, sec) = kanaKey(filed)
+                Triple(bucket, p, sec)
+            } else {
+                Triple(bucket, filed, filed)
+            }
+        }
 
         val keyed = map { item ->
-            val filed = sectionTitle(titleOf(item))
-            Keyed(
-                item = item,
-                bucket = bucketOf(filed),
-                key = collator.getCollationKey(filed),
-                then = thenOf?.let { collator.getCollationKey(sectionTitle(it(item))) },
-            )
+            val (bucket, primary, secondary) = keyOf(titleOf(item))
+            Keyed(item, bucket, primary, secondary, thenOf?.let { sectionTitle(it(item)) })
         }
         return keyed
             .sortedWith(
                 Comparator<Keyed> { a, b ->
                     val byBucket = a.bucket.compareTo(b.bucket)
                     if (byBucket != 0) return@Comparator byBucket
-                    val byKey = a.key.compareTo(b.key)
-                    if (byKey != 0) return@Comparator byKey
-                    if (a.then != null && b.then != null) a.then.compareTo(b.then) else 0
+                    val byPrimary = if (a.bucket == KANA) a.primary.compareTo(b.primary) else collator.compare(a.primary, b.primary)
+                    if (byPrimary != 0) return@Comparator byPrimary
+                    val bySecondary = a.secondary.compareTo(b.secondary)
+                    if (bySecondary != 0) return@Comparator bySecondary
+                    if (a.then != null && b.then != null) collator.compare(a.then, b.then) else 0
                 },
             )
             .map { it.item }

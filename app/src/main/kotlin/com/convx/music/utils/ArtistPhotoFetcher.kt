@@ -19,6 +19,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -190,6 +191,19 @@ object ArtistPhotoFetcher {
     }
 
     // ---------- driver ----------
+
+    /** Manual lookup from the artist menu: same sources, replaces the current photo, reports whether one was found. */
+    suspend fun fetchNow(context: Context, database: MusicDatabase, artistId: String, name: String): Boolean = try {
+        val artist = database.artist(artistId).firstOrNull()?.artist
+        val localAlbums = database.albumNamesOfArtist(artistId)
+        val url = (artist?.let { applePhoto(it, localAlbums) } ?: deezerPhoto(name))
+        url != null && SongBundle.applyArtistCover(context, database, artistId, url)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.tag("ArtistPhotoFetcher").w(e, "Manual lookup failed for $name")
+        false
+    }
 
     suspend fun fillMissing(context: Context, database: MusicDatabase) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

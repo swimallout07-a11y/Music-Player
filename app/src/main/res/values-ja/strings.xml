@@ -701,4 +701,9 @@
     <plurals name="n_apk_found">
         <item quantity="other">%d 件のAPKが見つかりました</item>
     </plurals>
+    <string name="artist_download_image">アー写を自動で取得</string>
+    <string name="artist_image_downloaded">アーティスト写真を保存しました</string>
+    <string name="artist_image_not_found">写真が見つかりませんでした。「カバーを検索」か、端末の画像を選んでください</string>
+    <string name="artist_pick_image">端末の画像を選ぶ</string>
+    <string name="artist_image_pick_failed">この画像は使えませんでした</string>
 </resources>

@@ -73,6 +73,21 @@ fun ArtistMenu(
     val artist = artistState.value ?: originalArtist
     val isPinned by database.speedDialDao.isPinned(artist.id).collectAsState(initial = false)
     var showCoverSearch by rememberSaveable { mutableStateOf(false) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { picked ->
+        if (picked != null) {
+            coroutineScope.launch {
+                val saved = SongBundle.applyArtistCoverFromDevice(context, database, artist.id, picked)
+                Toast.makeText(
+                    context,
+                    if (saved) R.string.artist_image_downloaded else R.string.artist_image_pick_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        onDismiss()
+    }
     if (showCoverSearch) {
         CoverSearchDialog(
             initialQuery = artist.artist.name,
@@ -215,6 +230,24 @@ fun ArtistMenu(
                                         ).show()
                                     }
                                     onDismiss()
+                                }
+                            )
+                        )
+                    }
+
+                    if (!artist.artist.isYouTubeArtist) {
+                        add(
+                            NewAction(
+                                icon = {
+                                    SymbolIcon(symbol = sf("photo.on.rectangle"), contentDescription = null, size = 28.dp, tint = AppTheme.colorScheme.onSurfaceVariant)
+                                },
+                                text = stringResource(R.string.artist_pick_image),
+                                onClick = {
+                                    pickPhoto.launch(
+                                        androidx.activity.result.PickVisualMediaRequest(
+                                            androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
                                 }
                             )
                         )

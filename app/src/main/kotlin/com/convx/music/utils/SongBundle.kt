@@ -81,6 +81,31 @@ object SongBundle {
         return true
     }
 
+    /** Uses a picture chosen from the device as an artist's photo (scaled down, saved in the app's own folder). */
+    suspend fun applyArtistCoverFromDevice(context: Context, database: MusicDatabase, artistId: String, source: Uri): Boolean {
+        val uri = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, COVER_DIR).apply { mkdirs() }
+                val target = File(dir, "${"artist:$artistId".hashCode().toUInt()}.jpg")
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(source)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1600) sample *= 2
+                val bitmap = context.contentResolver.openInputStream(source)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                } ?: error("unreadable image")
+                val tmp = File(dir, "${target.name}.part")
+                tmp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                bitmap.recycle()
+                check(tmp.renameTo(target) || (target.delete() && tmp.renameTo(target)))
+                Uri.fromFile(target).buildUpon().appendQueryParameter("v", System.currentTimeMillis().toString()).build()
+            }.getOrNull()
+        } ?: return false
+        val artist = withContext(Dispatchers.IO) { database.artist(artistId).first()?.artist } ?: return false
+        withContext(Dispatchers.IO) { database.update(artist.copy(thumbnailUrl = uri.toString())) }
+        return true
+    }
+
     suspend fun applyArtistCover(context: Context, database: MusicDatabase, artistId: String, url: String): Boolean {
         val uri = saveImage(context, "artist:$artistId", url) ?: return false
         val artist = withContext(Dispatchers.IO) { database.artist(artistId).first()?.artist } ?: return false
@@ -90,6 +115,7 @@ object SongBundle {
 
     /** Saves the online artist's photo for an artist known only from device files; false when none matches by name. */
     suspend fun downloadArtistImage(context: Context, database: MusicDatabase, artistId: String, name: String): Boolean {
+        if (com.convx.music.utils.ArtistPhotoFetcher.fetchNow(context, database, artistId, name)) return true
         val match = YouTube.search(name, SearchFilter.FILTER_ARTIST).getOrNull()?.items
             ?.filterIsInstance<ArtistItem>()
             ?.firstOrNull { it.title.equals(name, ignoreCase = true) && it.thumbnail != null }
